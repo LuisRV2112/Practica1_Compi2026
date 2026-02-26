@@ -1,0 +1,91 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.compiladores.practica1'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.compiladores.practica1"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = '11'
+    }
+
+    def generatedSrc = "$buildDir/generated/compiler"
+
+    sourceSets {
+        main {
+            java.srcDirs += [generatedSrc]
+        }
+    }
+}
+
+
+// JFlex task
+task generateLexer(type: JavaExec) {
+    def flexFile  = 'src/main/java/com/compiladores/practica1/compiler/lexer/Lexer.flex'
+    def outputDir = "$buildDir/generated/compiler/com/compiladores/practica1/compiler/lexer"
+
+    inputs.file(flexFile)
+    outputs.dir(outputDir)
+    doFirst { mkdir outputDir }
+
+    classpath  = configurations.jflexTool
+    mainClass  = 'jflex.Main'
+    args       = ['-d', outputDir, flexFile]
+}
+
+// CUP task
+task generateParser(type: JavaExec) {
+    def cupFile   = 'src/main/java/com/compiladores/practica1/compiler/parser/Parser.cup'
+    def outputDir = "$buildDir/generated/compiler/com/compiladores/practica1/compiler/parser"
+
+    inputs.file(cupFile)
+    outputs.dir(outputDir)
+    doFirst { mkdir outputDir }
+
+    classpath  = configurations.cupTool
+    mainClass  = 'java_cup.Main'
+    args       = ['-destdir', outputDir,
+                  '-parser', 'Parser',
+                  '-symbols', 'sym',
+                  '-interface',
+                  cupFile]
+}
+
+generateParser.mustRunAfter generateLexer
+preBuild.dependsOn generateLexer, generateParser
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0'
+    implementation 'androidx.lifecycle:lifecycle-livedata-ktx:2.7.0'
+
+
+    implementation files('libs/java-cup-11b-runtime.jar')
+
+    jflexTool files('libs/jflex-full-1.9.1.jar')
+    cupTool   files('libs/java-cup-11b.jar')
+}

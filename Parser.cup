@@ -1,0 +1,266 @@
+package com.compiladores.practica1.compiler.parser;
+
+import com.compiladores.practica1.compiler.ast.*;
+import com.compiladores.practica1.compiler.model.CompilerError;
+import java.util.ArrayList;
+import java.util.List;
+
+parser code {:
+    private List<CompilerError> errors = new ArrayList<>();
+
+    public List<CompilerError> getErrors() { return errors; }
+
+    @Override
+    public void report_error(String message, Object info) {
+        String lexeme = "?";
+        int line = 0, col = 0;
+        if (info instanceof java_cup.runtime.Symbol) {
+            java_cup.runtime.Symbol s = (java_cup.runtime.Symbol) info;
+            line = s.left;
+            col  = s.right;
+            lexeme = (s.value != null) ? s.value.toString() : "?";
+        }
+        errors.add(new CompilerError("Sintáctico", message, line, col, lexeme));
+    }
+
+    @Override
+    public void report_fatal_error(String message, Object info) {
+        report_error(message, info);
+    }
+:};
+
+/* ── Terminals ───────────────────────────────────────────────── */
+terminal            INICIO, FIN, VAR, MOSTRAR, LEER;
+terminal            SI, ENTONCES, FIN_SI;
+terminal            MIENTRAS, HACER, FIN_MIENTRAS;
+terminal            SEPARATOR;
+/* Config — SI */
+terminal            CONFIG_DEFAULT;
+terminal            CONFIG_COLOR_TEXTO_SI, CONFIG_COLOR_SI;
+terminal            CONFIG_FIGURA_SI, CONFIG_LETRA_SI, CONFIG_LETRA_SIZE_SI;
+/* Config — MIENTRAS */
+terminal            CONFIG_COLOR_TEXTO_MIENTRAS, CONFIG_COLOR_MIENTRAS;
+terminal            CONFIG_FIGURA_MIENTRAS, CONFIG_LETRA_MIENTRAS, CONFIG_LETRA_SIZE_MIENTRAS;
+/* Config — BLOQUE */
+terminal            CONFIG_COLOR_TEXTO_BLOQUE, CONFIG_COLOR_BLOQUE;
+terminal            CONFIG_FIGURA_BLOQUE, CONFIG_LETRA_BLOQUE, CONFIG_LETRA_SIZE_BLOQUE;
+
+terminal            PLUS, MINUS, TIMES, DIVIDE;
+terminal            EQ, NEQ, GT, LT, GEQ, LEQ;
+terminal            AND, OR, NOT;
+terminal            ASSIGN, LPAREN, RPAREN, PIPE, COMMA;
+terminal Double     NUMBER;
+terminal String     STRING, IDENTIFIER, HEX_COLOR, FIGURA, FUENTE;
+
+/* ── Non-terminals ───────────────────────────────────────────── */
+non terminal ProgramNode          program;
+non terminal AlgorithmNode        algorithm_section;
+non terminal ConfigSectionNode    config_section;
+non terminal List<StatementNode>  stmt_list;
+non terminal StatementNode        stmt;
+non terminal StatementNode        var_decl, assign_stmt, mostrar_stmt, leer_stmt;
+non terminal StatementNode        si_stmt, mientras_stmt;
+non terminal ExprNode             expr, term, factor, primary;
+non terminal ExprNode             cond_expr, cond_term, cond_factor;
+non terminal List<ConfigNode>     config_list;
+non terminal ConfigNode           config_item;
+non terminal ExprNode             color_value;
+
+/* ── Operator precedence (lowest → highest) ──────────────────── */
+precedence left OR;
+precedence left AND;
+precedence right NOT;
+precedence left EQ, NEQ;
+precedence left LT, GT, LEQ, GEQ;
+precedence left PLUS, MINUS;
+precedence left TIMES, DIVIDE;
+precedence right UMINUS;
+
+start with program;
+
+/* ── Program ─────────────────────────────────────────────────── */
+program ::=
+    algorithm_section:a SEPARATOR config_section:c
+    {: RESULT = new ProgramNode(a, c); :}
+    ;
+
+algorithm_section ::=
+    INICIO stmt_list:sl FIN
+    {: RESULT = new AlgorithmNode(sl); :}
+    |
+    INICIO FIN
+    {: RESULT = new AlgorithmNode(new ArrayList<>()); :}
+    ;
+
+stmt_list ::=
+    stmt_list:sl stmt:s
+    {: sl.add(s); RESULT = sl; :}
+    |
+    stmt:s
+    {: List<StatementNode> list = new ArrayList<>();
+       list.add(s); RESULT = list; :}
+    ;
+
+stmt ::=
+    var_decl:v      {: RESULT = v; :}
+    | assign_stmt:a {: RESULT = a; :}
+    | mostrar_stmt:m {: RESULT = m; :}
+    | leer_stmt:l   {: RESULT = l; :}
+    | si_stmt:s     {: RESULT = s; :}
+    | mientras_stmt:w {: RESULT = w; :}
+    ;
+
+/* VAR with optional initializer: "VAR a" or "VAR a = expr" */
+var_decl ::=
+    VAR IDENTIFIER:id ASSIGN expr:e
+    {: RESULT = new VarDeclNode(id, e, idleft, idright); :}
+    |
+    VAR IDENTIFIER:id
+    {: RESULT = new VarDeclNode(id, null, idleft, idright); :}
+    ;
+
+assign_stmt ::=
+    IDENTIFIER:id ASSIGN expr:e
+    {: RESULT = new AssignNode(id, e, idleft, idright); :}
+    ;
+
+mostrar_stmt ::=
+    MOSTRAR STRING:s
+    {: RESULT = new MostrarNode(new StringNode(s, sleft, sright), sleft, sright); :}
+    |
+    MOSTRAR IDENTIFIER:id
+    {: RESULT = new MostrarNode(new IdentifierNode(id, idleft, idright), idleft, idright); :}
+    |
+    MOSTRAR expr:e
+    {: RESULT = new MostrarNode(e, eleft, eright); :}
+    ;
+
+leer_stmt ::=
+    LEER IDENTIFIER:id
+    {: RESULT = new LeerNode(id, idleft, idright); :}
+    ;
+
+si_stmt ::=
+    SI LPAREN cond_expr:c RPAREN ENTONCES stmt_list:sl FIN_SI
+    {: RESULT = new SiNode(c, sl, SIleft, SIright); :}
+    ;
+
+mientras_stmt ::=
+    MIENTRAS LPAREN cond_expr:c RPAREN HACER stmt_list:sl FIN_MIENTRAS
+    {: RESULT = new MientrasNode(c, sl, MIENTRASLeft, MIENTRASright); :}
+    ;
+
+/* ── Conditional expressions ─────────────────────────────────── */
+cond_expr ::=
+    cond_expr:l OR cond_term:r
+    {: RESULT = new BinaryOpNode("||", l, r, lleft, lright); :}
+    | cond_term:t {: RESULT = t; :}
+    ;
+
+cond_term ::=
+    cond_term:l AND cond_factor:r
+    {: RESULT = new BinaryOpNode("&&", l, r, lleft, lright); :}
+    | cond_factor:f {: RESULT = f; :}
+    ;
+
+cond_factor ::=
+    NOT cond_factor:f
+    {: RESULT = new UnaryOpNode("!", f, fleft, fright); :}
+    | expr:l EQ  expr:r  {: RESULT = new BinaryOpNode("==", l, r, lleft, lright); :}
+    | expr:l NEQ expr:r  {: RESULT = new BinaryOpNode("!=", l, r, lleft, lright); :}
+    | expr:l GT  expr:r  {: RESULT = new BinaryOpNode(">",  l, r, lleft, lright); :}
+    | expr:l LT  expr:r  {: RESULT = new BinaryOpNode("<",  l, r, lleft, lright); :}
+    | expr:l GEQ expr:r  {: RESULT = new BinaryOpNode(">=", l, r, lleft, lright); :}
+    | expr:l LEQ expr:r  {: RESULT = new BinaryOpNode("<=", l, r, lleft, lright); :}
+    | LPAREN cond_expr:c RPAREN {: RESULT = c; :}
+    ;
+
+/* ── Arithmetic expressions ──────────────────────────────────── */
+expr ::=
+    expr:l PLUS  term:r  {: RESULT = new BinaryOpNode("+", l, r, lleft, lright); :}
+    | expr:l MINUS term:r {: RESULT = new BinaryOpNode("-", l, r, lleft, lright); :}
+    | term:t {: RESULT = t; :}
+    ;
+
+term ::=
+    term:l TIMES  factor:r {: RESULT = new BinaryOpNode("*", l, r, lleft, lright); :}
+    | term:l DIVIDE factor:r {: RESULT = new BinaryOpNode("/", l, r, lleft, lright); :}
+    | factor:f {: RESULT = f; :}
+    ;
+
+factor ::=
+    MINUS factor:f %prec UMINUS
+    {: RESULT = new UnaryOpNode("-", f, fleft, fright); :}
+    | primary:p {: RESULT = p; :}
+    ;
+
+primary ::=
+    NUMBER:n               {: RESULT = new NumberNode(n, nleft, nright); :}
+    | IDENTIFIER:id        {: RESULT = new IdentifierNode(id, idleft, idright); :}
+    | LPAREN expr:e RPAREN {: RESULT = e; :}
+    ;
+
+/* ── Configuration section ───────────────────────────────────── */
+config_section ::=
+    config_list:cl  {: RESULT = new ConfigSectionNode(cl); :}
+    ;
+
+config_list ::=
+    config_list:cl config_item:ci
+    {: cl.add(ci); RESULT = cl; :}
+    | config_item:ci
+    {: List<ConfigNode> list = new ArrayList<>();
+       list.add(ci); RESULT = list; :}
+    ;
+
+config_item ::=
+    /* DEFAULT */
+    CONFIG_DEFAULT ASSIGN expr:n
+    {: RESULT = new ConfigNode("DEFAULT", n, nleft, nright); :}
+
+    /* SI */
+    | CONFIG_COLOR_TEXTO_SI    ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_TEXTO_SI", c, cleft, cright); :}
+    | CONFIG_COLOR_SI          ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_SI", c, cleft, cright); :}
+    | CONFIG_FIGURA_SI         ASSIGN FIGURA:f PIPE expr:idx
+    {: RESULT = new ConfigNode("FIGURA_SI", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_SI          ASSIGN FUENTE:f PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_SI", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_SIZE_SI     ASSIGN expr:e PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_SIZE_SI", e, eleft, eright); :}
+
+    /* MIENTRAS */
+    | CONFIG_COLOR_TEXTO_MIENTRAS ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_TEXTO_MIENTRAS", c, cleft, cright); :}
+    | CONFIG_COLOR_MIENTRAS       ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_MIENTRAS", c, cleft, cright); :}
+    | CONFIG_FIGURA_MIENTRAS      ASSIGN FIGURA:f PIPE expr:idx
+    {: RESULT = new ConfigNode("FIGURA_MIENTRAS", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_MIENTRAS       ASSIGN FUENTE:f PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_MIENTRAS", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_SIZE_MIENTRAS  ASSIGN expr:e PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_SIZE_MIENTRAS", e, eleft, eright); :}
+
+    /* BLOQUE */
+    | CONFIG_COLOR_TEXTO_BLOQUE ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_TEXTO_BLOQUE", c, cleft, cright); :}
+    | CONFIG_COLOR_BLOQUE       ASSIGN color_value:c PIPE expr:idx
+    {: RESULT = new ConfigNode("COLOR_BLOQUE", c, cleft, cright); :}
+    | CONFIG_FIGURA_BLOQUE      ASSIGN FIGURA:f PIPE expr:idx
+    {: RESULT = new ConfigNode("FIGURA_BLOQUE", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_BLOQUE       ASSIGN FUENTE:f PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_BLOQUE", new StringNode(f, fleft, fright), fleft, fright); :}
+    | CONFIG_LETRA_SIZE_BLOQUE  ASSIGN expr:e PIPE expr:idx
+    {: RESULT = new ConfigNode("LETRA_SIZE_BLOQUE", e, eleft, eright); :}
+    ;
+
+/* ── Color expressions ───────────────────────────────────────── */
+/*  RGB:  r,g,b  where each component is an arithmetic expression  */
+/*  e.g. 12,45-5,1  means r=12, g=45-5, b=1                       */
+color_value ::=
+    expr:r COMMA expr:g COMMA expr:b
+    {: RESULT = new ColorRGBNode(r, g, b, rleft, rright); :}
+    | HEX_COLOR:h
+    {: RESULT = new ColorHexNode(h, hleft, hright); :}
+    ;
